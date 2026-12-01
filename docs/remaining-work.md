@@ -5,10 +5,9 @@ This checklist tracks the remaining work needed to take the EV charging platform
 ## 1. Complete and harden the core platform
 
 - [x] Review the charging and reservation state machines end to end, including retries and terminal states. *(Sprint 12: two bugs fixed in `Reservation.activate`, every refusal now names its rule. See [Sprint 12](sprint-12-hardening.md).)*
-- [ ] Add request-level idempotency for commands that can create sessions or charge a payment method.
-  - Next up. `Idempotency-Key` on `POST /charging/sessions`, `POST /charging/sessions/{id}/pay`, `POST /reservations` and `POST /payments/*/refund`, backed by a claim table so a concurrent duplicate is refused rather than run twice.
+- [x] Add request-level idempotency for commands that can create sessions or charge a payment method. *(Sprint 13: `Idempotency-Key` on any mutating method, claimed in `idempotency_keys` so the guarantee holds across replicas. See [Sprint 13](sprint-13-idempotency.md).)*
 - [ ] Expand integration coverage with Testcontainers for PostgreSQL, Kafka, and Redis; run it in CI.
-  - Dependencies and the `maven-failsafe-plugin` are in `pom.xml`; no `*IT` tests written yet. They will be gated `@Testcontainers(disabledWithoutDocker = true)` so a machine without Docker skips them and CI runs them.
+  - **Next up.** Dependencies and the `maven-failsafe-plugin` are in `pom.xml`; no `*IT` tests written yet. They will be gated `@Testcontainers(disabledWithoutDocker = true)` so a machine without Docker skips them and CI runs them. Should also cover the two-threads-one-key case Sprint 13 could not reach.
 - [ ] Add OpenAPI/Swagger UI support and keep the published API contract aligned with validation and error responses.
   - `springdoc-openapi-starter-webmvc-ui` is in `pom.xml`; not configured or exposed yet. Plan: a contract test asserting the runtime document's paths and methods match `docs/openapi.yaml`, so the two cannot drift silently.
 - [ ] Add pagination and filtering to `GET /stations` where not already supported by the current search endpoints.
@@ -17,9 +16,9 @@ This checklist tracks the remaining work needed to take the EV charging platform
 - [ ] Configure idempotent Kafka consumers with retry and dead-letter topic handling.
 - [ ] Keep every schema change in Flyway and review indexes for common searches; add PostGIS-backed nearby search if the current indexed approach is insufficient.
 
-### Status after Sprint 12
+### Status after Sprint 13
 
-One of the eight items in this section is done; the dependency groundwork for three more is in
+Two of the eight items in this section are done; the dependency groundwork for three more is in
 `pom.xml` but nothing is wired behind it. Nothing in sections 2, 3 or 4 has been started.
 
 ## 2. Build the assistant service in a constrained order
