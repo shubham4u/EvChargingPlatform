@@ -19,7 +19,25 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      # ubuntu-latest has a Docker daemon, so the *IT tests (Testcontainers: PostgreSQL, Kafka, Redis)
+      # run here. They are annotated @Testcontainers(disabledWithoutDocker = true) and skip themselves
+      # on a machine without one, so the same command still passes locally.
+      - name: Docker available
+        run: docker version
       - name: Verify
         run: mvn --batch-mode verify
+        env:
+          # Ryuk cleans containers up after the JVM exits; the runner is discarded anyway, so skipping
+          # it avoids a privileged sidecar on every build.
+          TESTCONTAINERS_RYUK_DISABLED: 'true'
+      - name: Publish test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
+          if-no-files-found: ignore
       - name: Build container
         run: docker build --tag station-service:${{ github.sha }} .
