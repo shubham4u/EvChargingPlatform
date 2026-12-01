@@ -71,6 +71,11 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>
  * There is no separate approval step yet, so {@link #start} moves a session straight through
  * REQUESTED to ACTIVE and publishes both lifecycle events.
+ * <p>
+ * Sprint 12: starting against a reservation whose hold window has run out is refused (see below), and
+ * both commands that can create a session or move money ({@code POST /charging/sessions} and
+ * {@code POST /charging/sessions/{id}/pay}) accept an {@code Idempotency-Key}, so a client that retries
+ * a request it never saw the answer to replays the first outcome instead of charging the card twice.
  */
 @Service
 @Transactional
@@ -161,6 +166,14 @@ StartChargingSessionUseCase, StopChargingSessionUseCase, GetChargingSessionUseCa
                     || !projection.userId().equals(command.userId())) {
                 throw new ConnectorNotReservedException(
                         "Connector is not reserved for the provided reservation ID, connector ID, and user ID.");
+            }
+            // Sprint 12: the walk-up branch below already ignored holds past their expiry, but this branch
+            // did not, so a driver could start on their own out-of-time reservation for as long as the
+            // expiry sweep had not run. Reservation.activate now refuses it too; this check is here so the
+            // caller is told the hold has run out rather than being told the reservation is in the wrong state.
+            if (projection.expiresAt() != null && !projection.expiresAt().isAfter(Instant.now(clock))) {
+                throw new ConnectorNotReservedException(
+                        "Reservation " + command.reservationId() + " has run out; reserve the connector again");
             }
             activateReservationUseCase.activate(command.reservationId());
         } else {

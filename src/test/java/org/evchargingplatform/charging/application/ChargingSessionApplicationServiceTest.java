@@ -326,6 +326,20 @@ class ChargingSessionApplicationServiceTest {
         }
 
         @Test
+        @DisplayName("should reject a start against a reservation whose hold window has run out")
+        void shouldThrowWhenReservationHoldHasRunOut() {
+            // The walk-up branch already ignored holds past their expiry; this branch did not, so a driver
+            // could start on their own out-of-time reservation until the expiry sweep caught up.
+            ConnectorReservationProjection runOut = new ConnectorReservationProjection(
+                    RESERVATION_ID, STATION_ID, CONNECTOR_ID, USER_ID,
+                    ReservationProjectionStatus.RESERVED, FIXED_NOW.minusSeconds(1), FIXED_NOW);
+            when(projectionRepository.findByReservationId(RESERVATION_ID)).thenReturn(Optional.of(runOut));
+
+            assertThrows(ConnectorNotReservedException.class, () -> service.start(command(RESERVATION_ID)));
+            verifyNothingSavedOrPublished();
+        }
+
+        @Test
         @DisplayName("should reject a walk-up start while a reservation holds the connector")
         void shouldThrowWhenWalkUpOnHeldConnector() {
             when(projectionRepository.findByStationIdAndStatus(STATION_ID, ReservationProjectionStatus.RESERVED))

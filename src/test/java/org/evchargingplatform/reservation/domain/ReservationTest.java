@@ -10,6 +10,13 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import org.evchargingplatform.reservation.domain.exception.ReservationAlreadyCancelledException;
+import org.evchargingplatform.reservation.domain.exception.ReservationAlreadyCompletedException;
+import org.evchargingplatform.reservation.domain.exception.ReservationAlreadyConfirmedException;
+import org.evchargingplatform.reservation.domain.exception.ReservationAlreadyExpiredException;
+import org.evchargingplatform.reservation.domain.exception.ReservationNotActiveException;
+import org.evchargingplatform.reservation.domain.exception.ReservationWindowPassedException;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -252,6 +259,81 @@ class ReservationTest {
             Reservation cancelled = createReservation().cancel(CLOCK);
 
             assertThrows(IllegalStateException.class, () -> cancelled.activate(CLOCK));
+        }
+
+        @Test
+        @DisplayName("should refuse to re-activate a reservation that is already ACTIVE")
+        void shouldThrowWhenActivatingActiveReservation() {
+            Reservation active = createReservation().activate(CLOCK);
+
+            assertThrows(ReservationAlreadyConfirmedException.class, () -> active.activate(CLOCK));
+        }
+
+        @Test
+        @DisplayName("should refuse to activate a CREATED reservation whose hold window has run out")
+        void shouldThrowWhenActivatingPastTheWindow() {
+            Reservation reservation = createReservation();
+            // The sweeper that sets EXPIRED polls every 60s, so a reservation can still be CREATED
+            // here. Activating it would let a driver charge on a hold they no longer have.
+            Clock afterWindow = Clock.fixed(FIXED_NOW.plus(Duration.ofMinutes(16)), ZoneOffset.UTC);
+
+            assertEquals(ReservationStatus.CREATED, reservation.status());
+            assertThrows(ReservationWindowPassedException.class, () -> reservation.activate(afterWindow));
+        }
+
+        @Test
+        @DisplayName("should still activate at the last moment inside the hold window")
+        void shouldActivateAtTheEdgeOfTheWindow() {
+            Reservation reservation = createReservation();
+            Clock lastMoment = Clock.fixed(reservation.expirationTime(), ZoneOffset.UTC);
+
+            assertEquals(ReservationStatus.ACTIVE, reservation.activate(lastMoment).status());
+        }
+    }
+
+    @Nested
+    @DisplayName("refusals name the rule that stopped them")
+    class NamedRefusals {
+
+        @Test
+        @DisplayName("cancelling a CANCELLED reservation says it is already cancelled")
+        void cancelledIsNamed() {
+            Reservation cancelled = createReservation().cancel(CLOCK);
+
+            assertThrows(ReservationAlreadyCancelledException.class, () -> cancelled.cancel(CLOCK));
+        }
+
+        @Test
+        @DisplayName("activating a COMPLETED reservation says it is already completed")
+        void completedIsNamed() {
+            Reservation completed = createReservation().activate(CLOCK).complete(CLOCK);
+
+            assertThrows(ReservationAlreadyCompletedException.class, () -> completed.activate(CLOCK));
+        }
+
+        @Test
+        @DisplayName("cancelling an EXPIRED reservation says it is already expired")
+        void expiredIsNamed() {
+            Reservation expired = createReservation().expire(CLOCK);
+
+            assertThrows(ReservationAlreadyExpiredException.class, () -> expired.cancel(CLOCK));
+        }
+
+        @Test
+        @DisplayName("completing a CREATED reservation says it is not active")
+        void notActiveIsNamed() {
+            Reservation created = createReservation();
+
+            assertThrows(ReservationNotActiveException.class, () -> created.complete(CLOCK));
+        }
+
+        @Test
+        @DisplayName("every refusal is still an IllegalStateException, so the generic 409 mapping holds")
+        void allRefusalsStayIllegalState() {
+            Reservation cancelled = createReservation().cancel(CLOCK);
+
+            assertInstanceOf(IllegalStateException.class,
+                    assertThrows(ReservationAlreadyCancelledException.class, () -> cancelled.activate(CLOCK)));
         }
     }
 
