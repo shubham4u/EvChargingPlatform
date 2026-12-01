@@ -15,7 +15,10 @@ import org.evchargingplatform.pricing.domain.exception.TariffNotFoundException;
 import org.evchargingplatform.reservation.domain.exception.ConnectorAlreadyReservedException;
 import org.evchargingplatform.reservation.domain.exception.ReservationAlreadyCancelledException;
 import org.evchargingplatform.reservation.domain.exception.ReservationAlreadyConfirmedException;
+import org.evchargingplatform.reservation.domain.exception.ReservationAlreadyCompletedException;
 import org.evchargingplatform.reservation.domain.exception.ReservationAlreadyExpiredException;
+import org.evchargingplatform.reservation.domain.exception.ReservationNotActiveException;
+import org.evchargingplatform.reservation.domain.exception.ReservationWindowPassedException;
 import org.evchargingplatform.reservation.domain.exception.ReservationNotFoundException;
 import org.evchargingplatform.station.domain.exception.ConnectorNotFoundException;
 import org.evchargingplatform.station.domain.exception.DuplicateStationException;
@@ -108,6 +111,21 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ReservationAlreadyExpiredException.class)
     ProblemDetail handleReservationAlreadyExpired(ReservationAlreadyExpiredException exception) {
         return problem(HttpStatus.CONFLICT, "Reservation already expired", exception.getMessage());
+    }
+
+    @ExceptionHandler(ReservationAlreadyCompletedException.class)
+    ProblemDetail handleReservationAlreadyCompleted(ReservationAlreadyCompletedException exception) {
+        return problem(HttpStatus.CONFLICT, "Reservation already completed", exception.getMessage());
+    }
+
+    @ExceptionHandler(ReservationNotActiveException.class)
+    ProblemDetail handleReservationNotActive(ReservationNotActiveException exception) {
+        return problem(HttpStatus.CONFLICT, "Reservation not active", exception.getMessage());
+    }
+
+    @ExceptionHandler(ReservationWindowPassedException.class)
+    ProblemDetail handleReservationWindowPassed(ReservationWindowPassedException exception) {
+        return problem(HttpStatus.CONFLICT, "Reservation expired", exception.getMessage());
     }
 
     @ExceptionHandler(ConnectorAlreadyReservedException.class)
