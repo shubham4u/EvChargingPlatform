@@ -1,10 +1,11 @@
 # Sprint 14 — Integration coverage with Testcontainers
 
-> Status: **written, not yet executed.** Stacked on Sprint 13
+> Status: **done, and they earned their keep.** Stacked on Sprint 13
 > (`feature/sprint-13-idempotency`), so merge Sprints 12, 13 and 14 in order.
 >
-> The tests compile and skip correctly without Docker, but **no run has ever executed them** — see
-> [Not verified](#not-verified). CI is their first real run.
+> **319 unit tests + 10 integration tests, 0 failures — BUILD SUCCESS**, against real PostgreSQL,
+> Kafka and Redis. Their first run found two production bugs that the 320 unit tests could not see;
+> see [What the first run found](#what-the-first-run-found).
 
 ## Goal
 
@@ -53,24 +54,57 @@ out of their reach:
   window is half-open `[)`); a cancelled reservation frees the window; two connectors may share one.
 - **CI** — an explicit `docker version` step, `TESTCONTAINERS_RYUK_DISABLED` for the throwaway runner,
   and surefire/failsafe reports uploaded as an artifact on both success and failure.
+- **Two production fixes** the tests forced out, in `pom.xml` and `shared/idempotency` — see below.
 
-## Not verified
+## What the first run found
 
-**These tests have never run.** Docker Desktop will not start on the development machine, so the
-integration tests have only ever been compiled and skipped. CI is their first real execution, and the
-first run should be expected to need fixes — most likely in the Awaitility timeouts, the Kafka
-consumer-group handling, or the exact JSON field names asserted.
+Two real defects, both invisible to the unit suite. This is the justification for the whole sprint.
 
-What *was* verified locally:
+### 1. The application could not start at all
 
-- `mvn verify` — **320 unit tests, 0 failures, BUILD SUCCESS**, with failsafe reporting
-  `Tests run: 10, Skipped: 10`. So the ITs are discovered, and they skip cleanly rather than failing
-  when no Docker daemon is reachable, which is the behaviour that keeps the build usable locally.
-- No production code is touched by this sprint — only test sources and `ci.yml`.
+```
+NoClassDefFoundError: io/github/resilience4j/spring6/micrometer/configure/RxJava2TimerAspectExt
+  while Spring introspected AbstractTimerConfigurationOnMissingBean
+```
 
-The development machine is also memory-starved (16 GB total, ~340 MB free), which crashed forked JVMs
-repeatedly; this run needed `-DargLine="-Xmx640m -XX:MaxMetaspaceSize=256m"` to complete. That is an
-environment problem, not a project one, but it is why the local evidence here is thinner than usual.
+Sprint 12 pinned `resilience4j-spring-boot3` and `resilience4j-micrometer` to 2.2.0. That overrode only
+those two modules: `spring-boot-starter-parent` kept `resilience4j-spring6` at its managed 2.1.0, and
+the 2.2.0 micrometer autoconfiguration references a class that does not exist in spring6 2.1.0.
+
+**Nothing in the 320 unit tests boots the full application context** — the controller tests are
+`@WebMvcTest`, the persistence tests are `@DataJpaTest`, the service tests are plain Mockito. So a
+dependency change that breaks startup outright passed a fully green build, and was merged to `main`.
+
+Fixed by dropping the explicit versions and letting the Boot parent pick one consistent set.
+
+### 2. The idempotency race poisoned its own Hibernate session
+
+```
+AssertionFailure: null id in IdempotencyKeyEntity entry
+  (don't flush the Session after an exception occurs)
+```
+
+Sprint 13's `claim` caught the unique-index violation and then did the recovery read **on the same
+session**. A Hibernate session is unusable after a constraint violation: the follow-up query
+auto-flushed the failed entity and threw. So the very case the mechanism exists for — two requests
+racing for one key — failed with a 500 instead of refusing the loser cleanly.
+
+The unit tests could not reach it: a mocked repository has no session for a violation to poison. The
+bug lived entirely in the interaction between a constraint violation and the persistence context.
+
+Fixed by splitting the transactional boundary. `IdempotencyRecords` (interface) +
+`JpaIdempotencyRecords` now own the table with one `REQUIRES_NEW` transaction per method, and
+`IdempotencyService` orchestrates without a transaction of its own, so the recovery `find` runs on a
+fresh session. The unit test now asserts the recovery takes **two** `find` calls, which is what makes
+the fix possible; `IdempotencyIT` proves it works against the real index.
+
+## Honest note on local verification
+
+Docker Desktop initially failed to start on the development machine and only came up later, so an
+earlier revision of this sprint was committed with the integration tests unexecuted. They have now run.
+The machine is memory-starved (16 GB total, ~1.9 GB free), so the run needs
+`-DargLine="-Xmx768m -XX:MaxMetaspaceSize=320m"`; without it, forked JVMs die with
+`insufficient memory`. That is an environment problem, not a project one.
 
 ## Still open
 
