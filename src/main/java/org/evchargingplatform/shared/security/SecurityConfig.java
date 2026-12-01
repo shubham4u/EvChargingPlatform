@@ -3,6 +3,11 @@ package org.evchargingplatform.shared.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.evchargingplatform.shared.idempotency.IdempotencyFilter;
+import org.evchargingplatform.shared.idempotency.IdempotencyProperties;
+import org.evchargingplatform.shared.idempotency.IdempotencyService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -13,6 +18,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
 import java.io.IOException;
 import java.net.URI;
@@ -24,12 +30,17 @@ import java.net.URI;
  * or session" depends on the resource, so web adapters check it with
  * {@link AuthenticatedUser#requireOwnerOrOperator}. 401 and 403 are written as problem details,
  * matching {@code ApiExceptionHandler}.
+ * <p>
+ * Sprint 13: {@link IdempotencyFilter} is installed after authorization, so a replayed command is
+ * only ever replayed to the caller who issued it and an unauthorized request never claims a key.
  */
 @Configuration
+@EnableConfigurationProperties(IdempotencyProperties.class)
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper,
+                                            ObjectProvider<IdempotencyFilter> idempotencyFilter) throws Exception {
         http
                 // Bearer tokens only, no cookies or sessions, so CSRF protection does not apply.
                 .csrf(AbstractHttpConfigurer::disable)
