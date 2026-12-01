@@ -90,7 +90,7 @@ Supporting docs are in the `docs/` folder:
 - [Testing and fixes](docs/testing-and-fixes.md)
 - [Station service notes](docs/station-service.md)
 - - [Remaining work](docs/remaining-work.md) — the checklist from here to a hardened, deployable platform
-- Sprint notes: [2](docs/sprint-2-event-publishing.md) · [3](docs/sprint-3-reservation-service.md) · [4](docs/sprint-4-event-consumption.md) · [5](docs/sprint-5-charging-session-service.md) · [6](docs/sprint-6-users-vehicles-connectors.md) · [7](docs/sprint-7-authentication.md) · [8](docs/sprint-8-station-search-availability.md) · [9](docs/sprint-9-pricing-payments.md) · [10](docs/sprint-10-notifications-audit-reporting.md) · [11](docs/sprint-11-reliability.md) · [12](docs/sprint-12-hardening.md) · [13](docs/sprint-13-idempotency.md)
+- Sprint notes: [2](docs/sprint-2-event-publishing.md) · [3](docs/sprint-3-reservation-service.md) · [4](docs/sprint-4-event-consumption.md) · [5](docs/sprint-5-charging-session-service.md) · [6](docs/sprint-6-users-vehicles-connectors.md) · [7](docs/sprint-7-authentication.md) · [8](docs/sprint-8-station-search-availability.md) · [9](docs/sprint-9-pricing-payments.md) · [10](docs/sprint-10-notifications-audit-reporting.md) · [11](docs/sprint-11-reliability.md) · [12](docs/sprint-12-hardening.md) · [13](docs/sprint-13-idempotency.md) · [14](docs/sprint-14-integration-tests.md)
 
 ## Local development
 
