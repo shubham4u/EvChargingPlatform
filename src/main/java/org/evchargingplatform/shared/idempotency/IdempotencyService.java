@@ -5,8 +5,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -14,53 +12,59 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Owns the {@code idempotency_keys} table. Every method runs in its own committed transaction
- * ({@code REQUIRES_NEW}), which is the whole point: the claim has to be visible to other requests
- * and other replicas <em>before</em> the command it guards starts work, and it has to survive that
- * command's transaction rolling back.
+ * Decides what a request carrying an {@code Idempotency-Key} should do, over
+ * {@link IdempotencyRecords}. The outcomes a caller has to handle are {@link IdempotencyStore.Claim}.
  * <p>
- * The outcomes a caller has to handle are {@link Claim}: either this request owns the key and should
- * proceed, or a previous one does and its stored response should be replayed, or one is still in
- * flight, or the key was reused with a different request.
+ * <b>This class is deliberately not transactional.</b> Each step runs in {@link IdempotencyRecords}'s
+ * own {@code REQUIRES_NEW} transaction, for two reasons:
+ * <ul>
+ *   <li>the claim must commit <em>before</em> the command it guards starts work, be visible to the
+ *   other app replica, and survive that command's transaction rolling back — which is exactly when a
+ *   retry is coming;</li>
+ *   <li>once {@link IdempotencyRecords#insert} loses the unique-index race, its Hibernate session is
+ *   unusable. The recovery {@code find} has to run on a new one. Holding one transaction open across
+ *   both calls fails with {@code AssertionFailure: null id ... (don't flush the Session after an
+ *   exception occurs)}.</li>
+ * </ul>
+ * The second point was found by {@code IdempotencyIT}'s two-thread race on real PostgreSQL. The unit
+ * tests could not reproduce it, because a mocked repository has no session to poison — the bug lived
+ * entirely in the interaction between a constraint violation and the persistence context.
  */
 @Component
 public class IdempotencyService implements IdempotencyStore {
 
     private static final Logger log = LoggerFactory.getLogger(IdempotencyService.class);
 
-    private final IdempotencyKeyJpaRepository repository;
+    private final IdempotencyRecords records;
     private final IdempotencyProperties properties;
     private final Clock clock;
 
-    IdempotencyService(IdempotencyKeyJpaRepository repository, IdempotencyProperties properties, Clock clock) {
-        this.repository = repository;
+    IdempotencyService(IdempotencyRecords records, IdempotencyProperties properties, Clock clock) {
+        this.records = records;
         this.properties = properties;
         this.clock = clock;
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Claim claim(String key, UUID userId, String fingerprint) {
-        Optional<IdempotencyKeyEntity> existing = repository.findByIdempotencyKeyAndUserId(key, userId);
+        Optional<IdempotencyRecords.Claimed> existing = records.find(key, userId);
         if (existing.isPresent()) {
             return decide(existing.get(), fingerprint);
         }
         try {
-            IdempotencyKeyEntity claimed = repository.saveAndFlush(
-                    new IdempotencyKeyEntity(key, userId, fingerprint, Instant.now(clock)));
-            return new Claim.Proceed(claimed.id());
+            return new Claim.Proceed(records.insert(key, userId, fingerprint, Instant.now(clock)));
         } catch (DataIntegrityViolationException raceLost) {
-            // Another request inserted the same (key, user) between the read above and this insert.
-            // The unique index is what decides a true race; whoever lost reads the winner's row.
-            log.debug("Lost the race to claim idempotency key for user {}", userId);
-            return repository.findByIdempotencyKeyAndUserId(key, userId)
+            // Another request claimed the key between the read above and this insert. The unique index
+            // decided it; the loser reads the winner's row on a fresh session.
+            log.debug("Lost the race to claim an idempotency key for user {}", userId);
+            return records.find(key, userId)
                     .map(winner -> decide(winner, fingerprint))
                     .orElseGet(Claim.InFlight::new);
         }
     }
 
-    private Claim decide(IdempotencyKeyEntity row, String fingerprint) {
-        if (!row.requestFingerprint().equals(fingerprint)) {
+    private Claim decide(IdempotencyRecords.Claimed row, String fingerprint) {
+        if (!row.fingerprint().equals(fingerprint)) {
             return new Claim.Mismatch();
         }
         if (row.status() != IdempotencyStatus.COMPLETED) {
@@ -70,21 +74,18 @@ public class IdempotencyService implements IdempotencyStore {
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void complete(long id, int status, String contentType, String body) {
-        repository.findById(id).ifPresent(row -> row.completed(status, contentType, body, Instant.now(clock)));
+        records.complete(id, status, contentType, body, Instant.now(clock));
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void release(long id) {
-        repository.deleteById(id);
+        records.release(id);
     }
 
     /** Keys stop being replayable after the TTL; the row is only needed until then. */
     @Scheduled(fixedDelayString = "${app.idempotency.purge-ms:3600000}")
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int purge() {
-        return repository.deleteCreatedBefore(Instant.now(clock).minus(properties.ttl()));
+        return records.purgeCreatedBefore(Instant.now(clock).minus(properties.ttl()));
     }
 }

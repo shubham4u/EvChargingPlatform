@@ -6,20 +6,21 @@ This checklist tracks the remaining work needed to take the EV charging platform
 
 - [x] Review the charging and reservation state machines end to end, including retries and terminal states. *(Sprint 12: two bugs fixed in `Reservation.activate`, every refusal now names its rule. See [Sprint 12](sprint-12-hardening.md).)*
 - [x] Add request-level idempotency for commands that can create sessions or charge a payment method. *(Sprint 13: `Idempotency-Key` on any mutating method, claimed in `idempotency_keys` so the guarantee holds across replicas. See [Sprint 13](sprint-13-idempotency.md).)*
-- [ ] Expand integration coverage with Testcontainers for PostgreSQL, Kafka, and Redis; run it in CI.
-  - **Next up.** Dependencies and the `maven-failsafe-plugin` are in `pom.xml`; no `*IT` tests written yet. They will be gated `@Testcontainers(disabledWithoutDocker = true)` so a machine without Docker skips them and CI runs them. Should also cover the two-threads-one-key case Sprint 13 could not reach.
+- [x] Expand integration coverage with Testcontainers for PostgreSQL, Kafka, and Redis; run it in CI. *(Sprint 14: `PlatformJourneyIT`, `IdempotencyIT`, `PostgresConstraintIT` — 10 tests, green against real containers. Their first run found two production bugs the unit suite could not see: a resilience4j version split that stopped the app booting at all, and a poisoned Hibernate session in the idempotency race. See [Sprint 14](sprint-14-integration-tests.md).)*
 - [ ] Add OpenAPI/Swagger UI support and keep the published API contract aligned with validation and error responses.
-  - `springdoc-openapi-starter-webmvc-ui` is in `pom.xml`; not configured or exposed yet. Plan: a contract test asserting the runtime document's paths and methods match `docs/openapi.yaml`, so the two cannot drift silently.
+  - **Next up.** `springdoc-openapi-starter-webmvc-ui` is in `pom.xml`; not configured or exposed yet. Plan: a contract test asserting the runtime document's paths and methods match `docs/openapi.yaml`, so the two cannot drift silently.
 - [ ] Add pagination and filtering to `GET /stations` where not already supported by the current search endpoints.
 - [ ] Add Resilience4j timeouts, retries, and circuit breakers around external or remote calls.
   - `resilience4j-spring-boot3` is in `pom.xml`; nothing decorated yet. The two real external boundaries are `PaymentProvider` and `NotificationSender`.
 - [ ] Configure idempotent Kafka consumers with retry and dead-letter topic handling.
 - [ ] Keep every schema change in Flyway and review indexes for common searches; add PostGIS-backed nearby search if the current indexed approach is insufficient.
 
-### Status after Sprint 13
+### Status after Sprint 14
 
-Two of the eight items in this section are done; the dependency groundwork for three more is in
-`pom.xml` but nothing is wired behind it. Nothing in sections 2, 3 or 4 has been started.
+Three of the eight items in this section are done. The dependency groundwork for two more (OpenAPI,
+Resilience4j) is in `pom.xml` with nothing wired behind it — and Sprint 14 showed why that groundwork
+is not free: unused dependencies broke application startup and no test noticed. Nothing in sections 2,
+3 or 4 has been started.
 
 ## 2. Build the assistant service in a constrained order
 
