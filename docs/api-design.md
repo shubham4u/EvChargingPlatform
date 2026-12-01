@@ -150,11 +150,31 @@ Open a trace id in Jaeger (http://localhost:16686/trace/&lt;traceId&gt;) to see 
 ### Reliability guarantees
 
 - **An event exists exactly when its change does.** Every event is written to an outbox table in the same database transaction as the change, and published to Kafka by a relay after commit. A rolled-back request publishes nothing, and the API keeps working while Kafka is down (events queue and go out when it's back). Delivery is at least once; every consumer is idempotent on `eventId`.
+- **A retried command runs once.** Send an `Idempotency-Key` header on any `POST`, `PUT`, `PATCH` or
+  `DELETE` and the command runs at most once for that key. A retry carrying the same key and the same
+  body replays the first response, with `Idempotency-Replayed: true`. Keys are scoped to the caller, so
+  one driver's key can never collide with another's, and they stop being replayable after 24 hours.
+
+  | Situation | Response |
+  |---|---|
+  | First request with a key | The command runs; its response is stored |
+  | Retry, same key and body, first one finished | The stored response, plus `Idempotency-Replayed: true` |
+  | Retry while the first is still running | `409 Request in progress` — the outcome isn't known yet, and guessing either way could double-charge |
+  | Same key, different body | `422 Idempotency-Key reused` |
+  | Key longer than 255 characters | `400 Invalid Idempotency-Key` |
+  | The command returned `5xx` or threw | The key is released, so an honest retry can work |
+
+  A `4xx` is stored and replayed: a declined card or a busy connector is a real, repeatable answer, and
+  replaying it beats letting a retry try the card again. The header is optional — without it, nothing
+  changes. It matters most on `POST /charging/sessions`, `POST /charging/sessions/{id}/pay` and
+  `POST /payments/{id}/refund`, where repeating the command moves money.
 - **Two simultaneous requests can't double-book.** Beyond the application checks, the database itself allows only one open session per connector and per vehicle (unique indexes), and no overlapping open reservations on a connector (an exclusion constraint). The loser of a race gets the same `409` as anyone else.
 
 ### Reservation rules
 
 `POST /reservations` (`stationId`, `chargerId`, `vehicleId`, `startTime`; the user is the caller) checks that the caller has a profile (`404 User not found`), the vehicle is theirs (`409 Vehicle not owned by user`), and `chargerId` is a connector at `stationId` (`404 Connector not found`). A reservation holds the connector from `startTime` for 10 minutes; a second open reservation whose window overlaps it on the same connector gets `409 Connector already reserved`. Starting a session against the reservation makes it `ACTIVE`, and stopping the session makes it `COMPLETED`. Only a `CREATED` reservation (the driver never turned up) expires.
+
+Every refused transition says which rule stopped it, rather than a generic "invalid state": `409 Reservation already cancelled`, `409 Reservation already confirmed` (it is already `ACTIVE`), `409 Reservation already completed`, `409 Reservation already expired`, `409 Reservation not active` (only an `ACTIVE` reservation can be completed) and `409 Reservation expired` (the 10-minute hold window has passed, even if the expiry sweep has not run yet).
 
 ### Charging session shapes
 
