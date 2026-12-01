@@ -20,7 +20,6 @@
         <java.version>21</java.version>
         <spring-cloud.version>2023.0.3</spring-cloud.version>
         <springdoc.version>2.6.0</springdoc.version>
-        <resilience4j.version>2.2.0</resilience4j.version>
         <testcontainers.version>1.20.4</testcontainers.version>
     </properties>
 
@@ -108,16 +107,21 @@
             <artifactId>micrometer-registry-prometheus</artifactId>
             <scope>runtime</scope>
         </dependency>
-        <!-- Timeouts, retries and circuit breakers around the payment and notification ports. -->
+        <!--
+          Timeouts, retries and circuit breakers around the payment and notification ports.
+          No <version>: spring-boot-starter-parent manages resilience4j, and pinning only some of its
+          modules splits the version set. Pinning these two to 2.2.0 while the parent kept
+          resilience4j-spring6 at 2.1.0 made the 2.2.0 micrometer autoconfiguration reference
+          RxJava2TimerAspectExt, which does not exist in spring6 2.1.0 - and that broke application
+          startup outright (NoClassDefFoundError while Spring introspected the autoconfiguration).
+        -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>
             <artifactId>resilience4j-spring-boot3</artifactId>
-            <version>${resilience4j.version}</version>
         </dependency>
         <dependency>
             <groupId>io.github.resilience4j</groupId>
             <artifactId>resilience4j-micrometer</artifactId>
-            <version>${resilience4j.version}</version>
         </dependency>
         <!-- Swagger UI and the runtime OpenAPI document, checked against docs/openapi.yaml by ApiContractTest. -->
         <dependency>
